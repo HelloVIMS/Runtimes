@@ -1,6 +1,6 @@
 # VIMS Agent Shell Runtimes
 
-Pre-compiled, cross-platform binaries for the eight VIMS agent shells, keyed
+Pre-compiled, cross-platform binaries and container images for VIMS agent shells, keyed
 on each upstream project's commit SHA. Built weekly on this public repo's
 GitHub Actions; consumed by [VIMS](https://vims.com)
 and anyone else who wants reproducible shell runtimes without a 90-minute
@@ -18,6 +18,14 @@ cold compile.
 | picoclaw   | https://github.com/sipeed/picoclaw               | Go                    |
 | hermes     | https://github.com/nousresearch/hermes-agent     | Python (pipx)         |
 | openfang   | https://github.com/openfang/openfang             | Rust (Tauri)          |
+| freehand   | https://github.com/microsoft/FreeHand            | Python (Docker only)  |
+
+Freehand runs bash without per-command approval. It ships separately as
+`ghcr.io/hellovims/runtimes/freehand:0.1.6` for Linux amd64 and arm64.
+Build locally with `docker build -t ghcr.io/hellovims/runtimes/freehand:0.1.6 freehand`.
+Use it through the confined VIMS Docker launcher, never with a host shell
+or provider key. It accepts non-streaming text turns only, with history
+supplied by VIMS. Each request starts a fresh CLI session in the instance workspace.
 
 ## Targets
 
