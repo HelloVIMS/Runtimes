@@ -14,6 +14,7 @@ cold compile.
 | zeroclaw   | https://github.com/zeroclaw-labs/zeroclaw        | Rust                  |
 | nanoclaw   | https://github.com/qwibitai/nanoclaw             | TypeScript / Node     |
 | nemoclaw   | https://github.com/nvidia/nemoclaw               | Python (NeMo)         |
+| noca       | https://github.com/NVIDIA/NOCA                  | Go CLI / OpenShell   |
 | mirofish   | https://github.com/mirofish/mirofish             | Python (PyInstaller)  |
 | picoclaw   | https://github.com/sipeed/picoclaw               | Go                    |
 | hermes     | https://github.com/nousresearch/hermes-agent     | Python (pipx)         |
@@ -26,6 +27,18 @@ Build locally with `docker build -t ghcr.io/hellovims/runtimes/freehand:0.1.6 fr
 Use it through the confined VIMS Docker launcher, never with a host shell
 or provider key. It accepts non-streaming text turns only, with history
 supplied by VIMS. Each request starts a fresh CLI session in the instance workspace.
+
+### NVIDIA NOCA
+
+Run `python3 scripts/install-noca.py` on the VIMS daemon host. It checks
+NVIDIA's pinned v0.0.2 archive and installs the operator CLI only. Add
+`$HOME/.vims/runtimes/noca` to PATH for the
+[upstream setup](https://github.com/NVIDIA/NOCA/blob/v0.0.2/hosted_docs/docs/quickstart/index.mdx).
+Use Linux or macOS (Windows operators need WSL2); the controller target
+must be a separate, isolated VM. Configure the NOCA router and link a
+native sandbox with image verification enabled. Leave tool approvals on.
+In VIMS, select Agents > Runtimes > NVIDIA NOCA > Find sandboxes.
+The CLI, not VIMS, manages VM provisioning, credentials and tool approval.
 
 ## Targets
 
