@@ -108,6 +108,11 @@ fails the build instead of shipping an unpatched runtime.
 For MiroFish, update `MIROFISH_REV` in `scripts/update-runtimes.sh` only
 after testing the fork. The SHA used for caching and release tags must
 match the detached build checkout. Never fall back to upstream HEAD.
+To verify the five versioned assets before replacing `latest`, run:
+
+```sh
+gh workflow run build-runtimes.yml --ref main -f only=mirofish -F stage_only=true
+```
 
 Release tags still name the source commit; a patched shell's binary is
 that commit plus its patches.
