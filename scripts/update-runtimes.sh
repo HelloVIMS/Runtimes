@@ -824,16 +824,17 @@ build_mirofish() {
       pyexec="$(dirname "$pyinst")/python"
     fi
     # Always regenerate the spec: an earlier build's spec can omit workers.
-    "${arch_prefix[@]}" "$pyexec" -c "$warm_encodings" || return 1
-    "${arch_prefix[@]}" "$pyinst" "$entry" \
+    # macOS Bash 3.2 treats empty arrays as unset under nounset.
+    ${arch_prefix[@]+"${arch_prefix[@]}"} "$pyexec" -c "$warm_encodings" || return 1
+    ${arch_prefix[@]+"${arch_prefix[@]}"} "$pyinst" "$entry" \
       --name mirofish --onefile --noconfirm --clean \
-      "${arch_args[@]}" --collect-all app "${mirofish_args[@]}" \
+      ${arch_args[@]+"${arch_args[@]}"} --collect-all app "${mirofish_args[@]}" \
       --copy-metadata transformers --copy-metadata torch \
       --copy-metadata tokenizers --copy-metadata sentence-transformers 2>&1 || return 1
     # Fail the build if a worker or its dynamically loaded tokenizer is missing.
     local exe=dist/mirofish
     [[ "$CURRENT_TARGET" == windows-* ]] && exe+=.exe
-    "${arch_prefix[@]}" "$exe" --check-workers || return 1
+    ${arch_prefix[@]+"${arch_prefix[@]}"} "$exe" --check-workers || return 1
     cp -f "$exe" "$dir/$out"
   ) | tee -a "$RUNTIME_LOG"
   [[ "${PIPESTATUS[0]}" -ne 0 ]] && { err "mirofish: build failed"; return 1; }
