@@ -772,8 +772,16 @@ build_mirofish() {
       pyexec=.venv-x86/bin/python
       arch_args=(--target-arch x86_64)
     else
-      # Native path (host == target): the original uv-based build.
-      uv sync --frozen 2>&1 || return 1
+      if [[ "$CURRENT_TARGET" == darwin-amd64 ]]; then
+        # 2.2.2 is the last torch wheel for Intel Macs. Its NumPy bridge
+        # needs the 1.x ABI; newer transformers require newer torch APIs.
+        uv venv --python 3.11 .venv || return 1
+        uv pip install --python .venv/bin/python -r pyproject.toml \
+          --only-binary torch,numpy,transformers,scipy,cryptography \
+          'torch==2.2.2' 'numpy==1.26.4' 'transformers==4.49.0' || return 1
+      else
+        uv sync --frozen 2>&1 || return 1
+      fi
       # On linux, torch pulls in ~2-3GB of nvidia-cu12-* CUDA wheels which
       # PyInstaller's stdhooks (hook-nvidia.cublas.py, hook-nvidia.cudnn.py,
       # ...) sweep into the bundle. The resulting PKG TOC overflows the 4GB
