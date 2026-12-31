@@ -743,10 +743,25 @@ PY
   # Bash where pyinstaller still prefers ';'. Detect by CURRENT_TARGET.
   local ps=":"
   [[ "$CURRENT_TARGET" == windows-* ]] && ps=";"
-  local locales_data_arg=("--add-data" "../locales${ps}locales")
+  # SimulationRunner starts sys.executable with a script path. The frozen
+  # executable must run that worker, not start a second copy of Flask.
+  local entry="$SCRIPT_DIR/../patches/mirofish/entry.py"
+  local mirofish_args=(
+    --paths .
+    --add-data "../locales${ps}locales"
+    --add-data "scripts${ps}scripts"
+    --add-data "encodings-cache${ps}encodings-cache"
+    --hidden-import tiktoken_ext.openai_public
+    --hidden-import camel.models --hidden-import camel.types
+    --hidden-import oasis --collect-data oasis
+  )
 
   (
     cd "$dir/backend"
+    export TIKTOKEN_CACHE_DIR=encodings-cache
+    local warm_encodings='import tiktoken; [tiktoken.get_encoding(n) for n in ("o200k_base","cl100k_base")]'
+    local pyinst pyexec
+    local arch_args=()
     if [[ ${#arch_prefix[@]} -gt 0 ]]; then
       # Rosetta cross path: use plain pip + venv with the x86_64 Python so all
       # native wheel resolutions land on x86_64 darwin variants. uv has known
@@ -762,22 +777,9 @@ PY
         "${arch_prefix[@]}" .venv-x86/bin/pip install . 2>&1 \
           || { err "mirofish: pip install . failed"; return 1; }
       fi
-      if [[ -f mirofish.spec ]]; then
-        "${arch_prefix[@]}" .venv-x86/bin/pyinstaller mirofish.spec --noconfirm --clean 2>&1
-      else
-        "${arch_prefix[@]}" .venv-x86/bin/pyinstaller run.py \
-          --name mirofish \
-          --onefile \
-          --noconfirm \
-          --clean \
-          --target-arch x86_64 \
-          --collect-all app \
-          "${locales_data_arg[@]}" \
-          --copy-metadata transformers \
-          --copy-metadata torch \
-          --copy-metadata tokenizers \
-          --copy-metadata sentence-transformers 2>&1
-      fi
+      pyinst=.venv-x86/bin/pyinstaller
+      pyexec=.venv-x86/bin/python
+      arch_args=(--target-arch x86_64)
     else
       # Native path (host == target): the original uv-based build.
       uv sync 2>&1
@@ -817,31 +819,23 @@ PY
       # when installed via `uv pip` — it's a console_scripts entry that
       # always materialises to disk. Run it directly to avoid `uv run`
       # lockfile re-resolution semantics.
-      local pyinst=".venv/bin/pyinstaller"
+      pyinst=".venv/bin/pyinstaller"
       [[ -x "$pyinst" ]] || pyinst=".venv/Scripts/pyinstaller.exe"  # windows venv layout
       [[ -x "$pyinst" ]] || { err "mirofish: pyinstaller binary missing after uv pip install"; return 1; }
-      if [[ -f mirofish.spec ]]; then
-        "$pyinst" mirofish.spec --noconfirm --clean 2>&1
-      else
-        "$pyinst" run.py \
-          --name mirofish \
-          --onefile \
-          --noconfirm \
-          --clean \
-          --collect-all app \
-          "${locales_data_arg[@]}" \
-          --copy-metadata transformers \
-          --copy-metadata torch \
-          --copy-metadata tokenizers \
-          --copy-metadata sentence-transformers 2>&1
-      fi
+      pyexec="$(dirname "$pyinst")/python"
     fi
-    # pyinstaller --onefile puts output at dist/mirofish; --onedir at dist/mirofish/mirofish
-    if [[ -f "dist/mirofish" ]]; then
-      cp -f dist/mirofish "$dir/mirofish"
-    elif [[ -f "dist/mirofish/mirofish" ]]; then
-      cp -f dist/mirofish/mirofish "$dir/mirofish"
-    fi
+    # Always regenerate the spec: an earlier build's spec can omit workers.
+    "${arch_prefix[@]}" "$pyexec" -c "$warm_encodings" || return 1
+    "${arch_prefix[@]}" "$pyinst" "$entry" \
+      --name mirofish --onefile --noconfirm --clean \
+      "${arch_args[@]}" --collect-all app "${mirofish_args[@]}" \
+      --copy-metadata transformers --copy-metadata torch \
+      --copy-metadata tokenizers --copy-metadata sentence-transformers 2>&1 || return 1
+    # Fail the build if a worker or its dynamically loaded tokenizer is missing.
+    local exe=dist/mirofish
+    [[ "$CURRENT_TARGET" == windows-* ]] && exe+=.exe
+    "${arch_prefix[@]}" "$exe" --check-workers || return 1
+    cp -f "$exe" "$dir/$out"
   ) | tee -a "$RUNTIME_LOG"
   [[ "${PIPESTATUS[0]}" -ne 0 ]] && { err "mirofish: build failed"; return 1; }
   install_binary mirofish "$dir/$out"

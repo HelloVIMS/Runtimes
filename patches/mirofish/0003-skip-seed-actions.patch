@@ -1,0 +1,15 @@
+diff --git a/backend/scripts/run_parallel_simulation.py b/backend/scripts/run_parallel_simulation.py
+--- a/backend/scripts/run_parallel_simulation.py
++++ b/backend/scripts/run_parallel_simulation.py
+@@ -1205,3 +1205,5 @@
+         if initial_actions:
+             await result.env.step(initial_actions)
++            # These posts were already emitted in round zero.
++            _, last_rowid = fetch_new_actions_from_db(db_path, last_rowid, agent_names)
+             log_info(f"已发布 {len(initial_actions)} 条初始帖子")
+@@ -1404,3 +1406,5 @@
+         if initial_actions:
+             await result.env.step(initial_actions)
++            # These posts were already emitted in round zero.
++            _, last_rowid = fetch_new_actions_from_db(db_path, last_rowid, agent_names)
+             log_info(f"已发布 {len(initial_actions)} 条初始帖子")
