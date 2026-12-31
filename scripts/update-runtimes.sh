@@ -11,7 +11,7 @@
 #   zeroclaw  — Rust / cargo      github.com/zeroclaw-labs/zeroclaw
 #   nanoclaw  — Node / npm        github.com/qwibitai/nanoclaw
 #   nemoclaw  — Node / npm        github.com/nvidia/nemoclaw
-#   mirofish  — Python / pyinst.  github.com/666ghj/MiroFish
+#   mirofish  — Python / pyinst.  github.com/HelloVIMS/MiroFish
 #   picoclaw  — Go                github.com/sipeed/picoclaw
 #   hermes    — Python CLI        github.com/NousResearch/hermes-agent
 #   openfang  — Rust / cargo      github.com/RightNow-AI/openfang
@@ -126,12 +126,13 @@ mkdir -p "$SRC_DIR" "$BIN_DIR_ROOT" "$LEGACY_BIN_DIR"
 
 # -------- shell registry -----------------------------------------------------
 # name | repo_url | branch | build_fn | output_path_relative_to_src
+MIROFISH_REV=42b2bb611397d096ce6e58fd067a743aa6166520
 REGISTRY=(
   "openclaw|https://github.com/openclaw/openclaw.git|master|build_openclaw|dist/index.js"
   "zeroclaw|https://github.com/zeroclaw-labs/zeroclaw.git|master|build_zeroclaw|target/release/zeroclaw"
   "nanoclaw|https://github.com/qwibitai/nanoclaw.git|main|build_nanoclaw|dist/index.js"
   "nemoclaw|https://github.com/nvidia/nemoclaw.git|main|build_nemoclaw|bin/nemoclaw.js"
-  "mirofish|https://github.com/666ghj/MiroFish.git|main|build_mirofish|mirofish"
+  "mirofish|https://github.com/HelloVIMS/MiroFish.git|$MIROFISH_REV|build_mirofish|mirofish"
   "picoclaw|https://github.com/sipeed/picoclaw.git|main|build_picoclaw|picoclaw"
   "hermes|https://github.com/NousResearch/hermes-agent.git|main|build_hermes|hermes"
   "openfang|https://github.com/RightNow-AI/openfang.git|main|build_openfang|target/release/openfang"
@@ -195,6 +196,10 @@ while [[ $# -gt 0 ]]; do
       # rebuild on subsequent tag releases.
       for entry in "${REGISTRY[@]}"; do
         IFS='|' read -r _name _url _branch _fn _out <<< "$entry"
+        if [[ "$_name" == mirofish ]]; then
+          printf 'mirofish=%s\n' "$MIROFISH_REV"
+          continue
+        fi
         # Try the configured branch; fall back to HEAD if the remote uses a
         # different default (e.g. master vs main). `awk` extracts the SHA
         # column; tail -1 picks the last match (HEAD wins over branch tip
@@ -245,6 +250,26 @@ should_run() {
 sync_source() {
   local name="$1" url="$2" branch="$3"
   local dir="$SRC_DIR/$name"
+
+  # Never reuse a checkout of the old upstream or substitute a moving branch.
+  if [[ "$name" == mirofish ]]; then
+    MIROFISH_SRC="$SRC_DIR/mirofish-$MIROFISH_REV"
+    if [[ "$FRESH" -eq 1 && -e "$MIROFISH_SRC" ]]; then
+      mv "$MIROFISH_SRC" "$MIROFISH_SRC.bak-$(date +%s)-$$" || return 1
+    fi
+    if [[ -d "$MIROFISH_SRC/.git" ]]; then
+      [[ "$(git -C "$MIROFISH_SRC" rev-parse HEAD)" == "$MIROFISH_REV" ]] &&
+        git -C "$MIROFISH_SRC" diff --quiet HEAD -- &&
+        [[ -z "$(git -C "$MIROFISH_SRC" ls-files --others --exclude-standard -- backend/app backend/scripts locales)" ]]
+      return $?
+    fi
+    mkdir "$MIROFISH_SRC" || return 1
+    git -C "$MIROFISH_SRC" init -q &&
+      git -C "$MIROFISH_SRC" fetch --depth=1 "$url" "$MIROFISH_REV" &&
+      git -C "$MIROFISH_SRC" checkout -q --detach FETCH_HEAD &&
+      [[ "$(git -C "$MIROFISH_SRC" rev-parse HEAD)" == "$MIROFISH_REV" ]]
+    return $?
+  fi
 
   if [[ "$FRESH" -eq 1 && -d "$dir" ]]; then
     local ts="$(date +%Y%m%d-%H%M%S)"
@@ -684,7 +709,7 @@ apply_runtime_patches() {
 }
 
 build_mirofish() {
-  local dir="$SRC_DIR/mirofish" out="$1"
+  local dir="${MIROFISH_SRC:?missing pinned MiroFish checkout}" out="$1"
 
   # Detect whether we need to run under Rosetta 2 to produce a darwin-amd64
   # binary from a darwin-arm64 host. When set, ARCH_PREFIX wraps every Python /
@@ -702,40 +727,6 @@ build_mirofish() {
     info "mirofish: cross-building darwin-amd64 via Rosetta 2 using $py_bin"
   else
     require_tool uv "install: curl -LsSf https://astral.sh/uv/install.sh | sh" || return 1
-  fi
-
-  # VIMS patches (patches/mirofish): MIROFISH_DATA_DIR (upstream PR
-  # 666ghj/MiroFish#923) so the packaged binary keeps projects across
-  # restarts, and VIMS_ZEP_BASE_URL so VIMS can run MiroFish's memory graph
-  # on the VIMS knowledge base when no Zep Cloud key is configured.
-  apply_runtime_patches mirofish "$dir" || return 1
-
-  # Mirofish's app/utils/locale.py loads locales/languages.json at import
-  # time via the sibling `../../../locales/` directory. In a PyInstaller
-  # onefile bundle, __file__ lives inside the _MEIxxxx temp extraction
-  # root and the sibling path resolves outside MEIPASS — crash at startup
-  # with FileNotFoundError. Patch the locale module to prefer sys._MEIPASS
-  # when frozen, and pass --add-data below to bundle the locales/ tree.
-  # Idempotent: only patches if the original path expression is still present.
-  local locale_py="$dir/backend/app/utils/locale.py"
-  if [[ -f "$locale_py" ]] && grep -q "os.path.join(os.path.dirname(__file__), '..', '..', '..', 'locales')" "$locale_py"; then
-    info "mirofish: patching locale.py to use sys._MEIPASS when frozen"
-    "$PYTHON" - <<'PY' "$locale_py"
-import sys, re
-p = sys.argv[1]
-s = open(p).read()
-# Inject sys import + MEIPASS-aware path resolution
-old = "_locales_dir = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'locales')"
-new = (
-    "import sys as _sys  # vims-runtime: PyInstaller locales patch\n"
-    "if getattr(_sys, 'frozen', False) and hasattr(_sys, '_MEIPASS'):\n"
-    "    _locales_dir = os.path.join(_sys._MEIPASS, 'locales')\n"
-    "else:\n"
-    "    _locales_dir = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'locales')"
-)
-assert old in s, 'locale.py original line missing — upstream changed, review patch'
-open(p, 'w').write(s.replace(old, new))
-PY
   fi
 
   # --add-data separator is ':' on POSIX, ';' on Windows. CI only runs the
@@ -782,7 +773,7 @@ PY
       arch_args=(--target-arch x86_64)
     else
       # Native path (host == target): the original uv-based build.
-      uv sync 2>&1
+      uv sync --frozen 2>&1 || return 1
       # On linux, torch pulls in ~2-3GB of nvidia-cu12-* CUDA wheels which
       # PyInstaller's stdhooks (hook-nvidia.cublas.py, hook-nvidia.cudnn.py,
       # ...) sweep into the bundle. The resulting PKG TOC overflows the 4GB

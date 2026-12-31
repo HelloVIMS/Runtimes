@@ -20,6 +20,10 @@ on:
     - cron: '0 6 * * *'
   workflow_dispatch:
     inputs:
+      stage_only:
+        description: 'Publish versioned binaries for verification without replacing latest'
+        type: boolean
+        default: false
       only:
         description: 'Comma-separated shell names to build (default: all 8)'
         required: false
@@ -441,6 +445,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TARGET: ${{ matrix.target }}
+          ONLY: ${{ inputs.only || github.event.client_payload.only || '' }}
           SHA_OPENCLAW: ${{ needs.resolve-shas.outputs.openclaw }}
           SHA_ZEROCLAW: ${{ needs.resolve-shas.outputs.zeroclaw }}
           SHA_NANOCLAW: ${{ needs.resolve-shas.outputs.nanoclaw }}
@@ -466,6 +471,7 @@ jobs:
             "hermes:$SHA_HERMES" \
             "openfang:$SHA_OPENFANG"; do
             shell_name="${pair%%:*}"
+            [[ -z "$ONLY" || ",$ONLY," == *",$shell_name,"* ]] || continue
             sha="${pair##*:}"
             [[ -z "$sha" || "$sha" == "unknown" ]] && { echo "skip $shell_name: no SHA"; continue; }
             bin="$bin_dir/${shell_name}${ext}"
@@ -501,6 +507,10 @@ jobs:
             fi
           done
           echo "Published $uploaded asset(s) for $TARGET"
+          if [[ "$ONLY" == mirofish && "$uploaded" -ne 1 ]]; then
+            echo "::error::Missing requested MiroFish asset for $TARGET"
+            exit 1
+          fi
 
       # Always upload the build log as an artifact so silent runner deaths
       # (esp. on `ubuntu-24.04-arm` spot capacity) leave us a post-mortem trail
@@ -525,7 +535,7 @@ jobs:
   consolidate-latest:
     name: Publish rolling 'latest' release
     needs: [resolve-shas, build]
-    if: always()
+    if: always() && !inputs.stage_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

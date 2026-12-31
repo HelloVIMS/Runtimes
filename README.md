@@ -15,7 +15,7 @@ cold compile.
 | nanoclaw   | https://github.com/qwibitai/nanoclaw             | TypeScript / Node     |
 | nemoclaw   | https://github.com/nvidia/nemoclaw               | Python (NeMo)         |
 | noca       | https://github.com/NVIDIA/NOCA                  | Go CLI / OpenShell   |
-| mirofish   | https://github.com/mirofish/mirofish             | Python (PyInstaller)  |
+| mirofish   | https://github.com/HelloVIMS/MiroFish            | Python (PyInstaller)  |
 | picoclaw   | https://github.com/sipeed/picoclaw               | Go                    |
 | hermes     | https://github.com/nousresearch/hermes-agent     | Python (pipx)         |
 | openfang   | https://github.com/openfang/openfang             | Rust (Tauri)          |
@@ -114,12 +114,20 @@ fails the build instead of shipping an unpatched runtime.
 
 | Shell | Patch | Why |
 |-------|-------|-----|
-| `mirofish` | `0001-configurable-data-dir.patch` | `MIROFISH_DATA_DIR` for projects, simulations and reports, so the packaged binary keeps them across restarts (upstream PR [666ghj/MiroFish#923](https://github.com/666ghj/MiroFish/pull/923)) |
-| `mirofish` | `0002-vims-zep-base-url.patch` | `VIMS_ZEP_BASE_URL`: lets VIMS run MiroFish's memory graph on the VIMS knowledge base when no Zep Cloud key is configured. Unset, MiroFish talks to Zep Cloud exactly as upstream does |
+| `mirofish` | `entry.py` | Packaging only. The fork includes the changes from patches 0001-0003. They are retained for historical builds and no longer applied. |
 | `nanoclaw` | `0001-vims-gateway-provider.patch` | A `vims` credential-gateway provider (`NANOCLAW_GATEWAY_PROVIDER=vims`): agent containers reach models only through the VIMS daemon's Anthropic route with the instance's VIMS token, and VIMS picks the model (local vLLM or a Key Manager key). Inert unless selected |
 | `nanoclaw` | `0002-cli-turn-ack.patch` | The CLI channel acknowledges each chat line with its inbound id (`{"accepted": …}`) and marks edits with `operation`/`messageId`, so a programmatic client (VIMS) can tell an edit of an earlier message from a reply to the one it sent. Extra lines/fields only; terminal clients ignore them |
 
-Release tags still name the upstream commit; a patched shell's binary is
+For MiroFish, update `MIROFISH_REV` in `scripts/update-runtimes.sh` only
+after testing the fork. The SHA used for caching and release tags must
+match the detached build checkout. Never fall back to upstream HEAD.
+To verify the five versioned assets before replacing `latest`, run:
+
+```sh
+gh workflow run build-runtimes.yml --ref main -f only=mirofish -F stage_only=true
+```
+
+Release tags still name the source commit; a patched shell's binary is
 that commit plus its patches.
 
 ## Licensing
