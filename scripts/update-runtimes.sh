@@ -772,8 +772,16 @@ build_mirofish() {
       pyexec=.venv-x86/bin/python
       arch_args=(--target-arch x86_64)
     else
-      # Native path (host == target): the original uv-based build.
-      uv sync --frozen 2>&1 || return 1
+      if [[ "$CURRENT_TARGET" == darwin-amd64 ]]; then
+        # 2.2.2 is the last torch wheel for Intel Macs. Its NumPy bridge
+        # needs the 1.x ABI; newer transformers require newer torch APIs.
+        uv venv --python 3.11 .venv || return 1
+        uv pip install --python .venv/bin/python -r pyproject.toml \
+          --only-binary torch,numpy,transformers,scipy,cryptography \
+          'torch==2.2.2' 'numpy==1.26.4' 'transformers==4.49.0' || return 1
+      else
+        uv sync --frozen 2>&1 || return 1
+      fi
       # On linux, torch pulls in ~2-3GB of nvidia-cu12-* CUDA wheels which
       # PyInstaller's stdhooks (hook-nvidia.cublas.py, hook-nvidia.cudnn.py,
       # ...) sweep into the bundle. The resulting PKG TOC overflows the 4GB
@@ -816,16 +824,17 @@ build_mirofish() {
       pyexec="$(dirname "$pyinst")/python"
     fi
     # Always regenerate the spec: an earlier build's spec can omit workers.
-    "${arch_prefix[@]}" "$pyexec" -c "$warm_encodings" || return 1
-    "${arch_prefix[@]}" "$pyinst" "$entry" \
+    # macOS Bash 3.2 treats empty arrays as unset under nounset.
+    ${arch_prefix[@]+"${arch_prefix[@]}"} "$pyexec" -c "$warm_encodings" || return 1
+    ${arch_prefix[@]+"${arch_prefix[@]}"} "$pyinst" "$entry" \
       --name mirofish --onefile --noconfirm --clean \
-      "${arch_args[@]}" --collect-all app "${mirofish_args[@]}" \
+      ${arch_args[@]+"${arch_args[@]}"} --collect-all app "${mirofish_args[@]}" \
       --copy-metadata transformers --copy-metadata torch \
       --copy-metadata tokenizers --copy-metadata sentence-transformers 2>&1 || return 1
     # Fail the build if a worker or its dynamically loaded tokenizer is missing.
     local exe=dist/mirofish
     [[ "$CURRENT_TARGET" == windows-* ]] && exe+=.exe
-    "${arch_prefix[@]}" "$exe" --check-workers || return 1
+    ${arch_prefix[@]+"${arch_prefix[@]}"} "$exe" --check-workers || return 1
     cp -f "$exe" "$dir/$out"
   ) | tee -a "$RUNTIME_LOG"
   [[ "${PIPESTATUS[0]}" -ne 0 ]] && { err "mirofish: build failed"; return 1; }
