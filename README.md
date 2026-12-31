@@ -1,4 +1,4 @@
-# VIMS Agent Shell Runtimes
+# VIMS Runtimes
 
 Pre-compiled, cross-platform binaries and container images for VIMS agent shells, keyed
 on each upstream project's commit SHA. Built weekly on this public repo's
@@ -40,7 +40,32 @@ native sandbox with image verification enabled. Leave tool approvals on.
 In VIMS, select Agents > Runtimes > NVIDIA NOCA > Find sandboxes.
 The CLI, not VIMS, manages VM provisioning, credentials and tool approval.
 
-## Targets
+## Simulation runtimes
+
+### NVIDIA Isaac Sim
+
+The optional [Isaac Sim 6.3.0 installer](scripts/install-isaac-sim.py) targets
+DGX Spark with DGX OS 7, Linux ARM64 and Python 3.11+. It downloads the
+standalone archive from NVIDIA, not GitHub. No Isaac Sim binary or asset pack
+is mirrored here. Allow at least 50 GiB free and GPU capacity for warmup.
+
+```sh
+python3 scripts/install-isaac-sim.py
+```
+
+Review the dry run and [NVIDIA license](https://docs.omniverse.nvidia.com/eula).
+Only if you accept, append `--accept-eula --execute`. To reuse an official
+ZIP, add `--archive /path/to/isaac.zip`. Combine that option with
+`--verify-only` to check the pinned SHA-256 without installing.
+
+The installer refuses to overwrite `~/isaacsim` or an existing desktop
+launcher. It runs NVIDIA's compatibility checker, post-install and shader
+warmup, not the interactive editor. On failure, inspect the output and
+`~/isaacsim/install-warmup.log` if warmup started. In VIMS, check
+**Coder or Game Studio > Environment > NVIDIA Isaac Sim**. Other platforms:
+use [NVIDIA's workstation guide](https://docs.isaacsim.omniverse.nvidia.com/latest/installation/install_workstation.html).
+
+## Agent shell targets
 
 `darwin-arm64` · `darwin-amd64` · `linux-amd64` · `linux-arm64` · `windows-amd64`
 
