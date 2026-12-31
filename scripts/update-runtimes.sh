@@ -777,8 +777,9 @@ build_mirofish() {
         # needs the 1.x ABI; newer transformers require newer torch APIs.
         uv venv --python 3.11 .venv || return 1
         uv pip install --python .venv/bin/python -r pyproject.toml \
-          --only-binary torch,numpy,transformers,scipy,cryptography \
-          'torch==2.2.2' 'numpy==1.26.4' 'transformers==4.49.0' || return 1
+          --only-binary torch,numpy,transformers,scipy,cryptography,pymupdf \
+          'torch==2.2.2' 'numpy==1.26.4' 'transformers==4.49.0' 'pymupdf==1.28.2' \
+          'mcp==1.24.0' || return 1
       else
         uv sync --frozen 2>&1 || return 1
       fi
@@ -787,10 +788,8 @@ build_mirofish() {
       # ...) sweep into the bundle. The resulting PKG TOC overflows the 4GB
       # 'I' struct.pack limit:
       #   struct.error: 'I' format requires 0 <= number <= 4294967295
-      # mirofish is a CLI gateway shell that does not need GPU at packaging
-      # time; users get GPU acceleration via their host CUDA install. Strip
-      # the nvidia-* and triton wheels before bundling so the binary stays
-      # under 4GB and matches the windows mirofish bundle (~350MB).
+      # The gateway handles inference. Switch CUDA torch to its matching CPU
+      # build before removing GPU libraries or even `import torch` fails.
       # Install pyinstaller into the synced venv. uv 0.4+ stopped seeding
       # pip into venvs by default, so `.venv/bin/pip` no longer exists out
       # of `uv sync`. Use `uv pip install` against the active venv instead
@@ -802,6 +801,12 @@ build_mirofish() {
       uv pip install --quiet pyinstaller 2>&1 \
         || { err "mirofish: uv pip install pyinstaller failed"; return 1; }
       if [[ "$CURRENT_TARGET" == linux-* ]]; then
+        if [[ "$CURRENT_TARGET" == linux-amd64 ]]; then
+          local torch_version
+          torch_version="$(.venv/bin/python -c 'from importlib.metadata import version; print(version("torch").split("+")[0])')" || return 1
+          uv pip install --no-deps --index-url https://download.pytorch.org/whl/cpu \
+            "torch==${torch_version}+cpu" || return 1
+        fi
         uv pip uninstall \
           nvidia-cublas-cu12 nvidia-cuda-cupti-cu12 nvidia-cuda-nvrtc-cu12 \
           nvidia-cuda-runtime-cu12 nvidia-cudnn-cu12 nvidia-cufft-cu12 \
@@ -809,6 +814,7 @@ build_mirofish() {
           nvidia-nccl-cu12 nvidia-nvjitlink-cu12 nvidia-nvtx-cu12 \
           nvidia-cusparselt-cu12 nvidia-cufile-cu12 \
           triton 2>&1 || true
+        .venv/bin/python -c 'import torch; from mcp.server import FastMCP' || return 1
         # Sanity-check: list any remaining nvidia/triton packages so the log
         # makes the cause obvious if a future torch upgrade adds new ones.
         echo "[mirofish] residual GPU wheels after strip:"
