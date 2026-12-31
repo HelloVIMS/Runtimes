@@ -20,6 +20,11 @@ on:
     - cron: '0 6 * * *'
   workflow_dispatch:
     inputs:
+      target:
+        description: 'Build one target for verification, or all platforms'
+        type: choice
+        options: [all, darwin-arm64, darwin-amd64, linux-amd64, linux-arm64, windows-amd64]
+        default: all
       stage_only:
         description: 'Publish versioned binaries for verification without replacing latest'
         type: boolean
@@ -91,35 +96,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: darwin-arm64
-            os: macos-14
-            cross: 'false'
-          # Native Intel runner: the Python ecosystem has dropped macOS x86_64
-          # wheels (cryptography 50 ships arm64 only) and Rosetta builds of
-          # them need an x86_64 OpenSSL that Homebrew no longer installs on
-          # Apple Silicon. On Intel, wheels build from source against the
-          # runner's own Homebrew OpenSSL and every shell builds natively.
-          - target: darwin-amd64
-            os: macos-15-intel
-            cross: 'false'
-          - target: linux-amd64
-            os: ubuntu-latest
-            cross: 'false'
-          - target: linux-arm64
-            os: ubuntu-24.04-arm
-            cross: 'false'
-            # ubuntu-24.04-arm free runners are 2 vCPU / 8GB. The default
-            # parallel cargo + `cc -fuse-ld=lld` link step at the tail of
-            # openfang's Tauri workspace pushes peak RSS over 8GB and OOM-kills
-            # the runner right when `openfang-cli` finishes. Capping to 1 job
-            # serializes the heaviest crates and keeps RSS in budget. Costs
-            # ~10 extra minutes of wall time; we have 240min headroom.
-            cargo_jobs: '1'
-          - target: windows-amd64
-            os: windows-latest
-            cross: 'false'
-    runs-on: ${{ matrix.os }}
+        target: ${{ fromJSON(inputs.target && inputs.target != 'all' && format('["{0}"]', inputs.target) || '["darwin-arm64","darwin-amd64","linux-amd64","linux-arm64","windows-amd64"]') }}
+        cross: ['false']
+    # PyInstaller requires native runners, including Intel macOS for x86 wheels.
+    runs-on: ${{ fromJSON('{"darwin-arm64":"macos-15","darwin-amd64":"macos-15-intel","linux-amd64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-amd64":"windows-latest"}')[matrix.target] }}
     # 240 min: cold zeroclaw + openfang Rust workspaces alone burn ~75 min on
     # 4-core runners; mirofish PyInstaller adds ~15-20 min. Free public CI has
     # no per-minute cost so we can afford generous headroom on cold caches.
@@ -377,7 +357,7 @@ jobs:
           FRESH: ${{ inputs.fresh || 'false' }}
           MATRIX_TARGET: ${{ matrix.target }}
           MATRIX_CROSS: ${{ matrix.cross }}
-          MATRIX_CARGO_JOBS: ${{ matrix.cargo_jobs }}
+          MATRIX_CARGO_JOBS: ${{ matrix.target == 'linux-arm64' && '1' || '' }}
           SKIP_CACHED: ${{ steps.skip.outputs.list }}
         run: |
           set -uo pipefail
@@ -535,7 +515,7 @@ jobs:
   consolidate-latest:
     name: Publish rolling 'latest' release
     needs: [resolve-shas, build]
-    if: always() && !inputs.stage_only
+    if: always() && !inputs.stage_only && (!inputs.target || inputs.target == 'all')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
