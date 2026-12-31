@@ -777,8 +777,8 @@ build_mirofish() {
         # needs the 1.x ABI; newer transformers require newer torch APIs.
         uv venv --python 3.11 .venv || return 1
         uv pip install --python .venv/bin/python -r pyproject.toml \
-          --only-binary torch,numpy,transformers,scipy,cryptography \
-          'torch==2.2.2' 'numpy==1.26.4' 'transformers==4.49.0' || return 1
+          --only-binary torch,numpy,transformers,scipy,cryptography,pymupdf \
+          'torch==2.2.2' 'numpy==1.26.4' 'transformers==4.49.0' 'pymupdf==1.28.2' || return 1
       else
         uv sync --frozen 2>&1 || return 1
       fi
